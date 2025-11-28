@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>经典扫雷 JS 版</title>
+    <style>
+        /* CSS 样式部分 - 负责游戏的外观 */
+        :root {
+            --cell-size: 30px;
+            --bg-color: #c0c0c0;
+            --border-light: #ffffff;
+            --border-dark: #808080;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            background-color: #e0e0e0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            user-select: none; /* 防止双击选中文本 */
+        }
+
+        h1 { margin-bottom: 10px; color: #333; }
+
+        #game-container {
+            background-color: var(--bg-color);
+            padding: 10px;
+            border: 3px solid;
+            border-color: var(--border-light) var(--border-dark) var(--border-dark) var(--border-light);
+        }
+
+        /* 头部状态栏 */
+        #header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 5px 10px;
+            margin-bottom: 10px;
+            border: 2px solid;
+            border-color: var(--border-dark) var(--border-light) var(--border-light) var(--border-dark);
+            background-color: #c0c0c0;
+        }
+
+        .counter-box {
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 24px;
+            font-weight: bold;
+            color: red;
+            background: black;
+            padding: 2px 5px;
+            min-width: 40px;
+            text-align: center;
+        }
+
+        #reset-btn {
+            font-size: 20px;
+            padding: 2px 10px;
+            cursor: pointer;
+            border: 2px solid;
+            border-color: var(--border-light) var(--border-dark) var(--border-dark) var(--border-light);
+            background-color: var(--bg-color);
+        }
+        #reset-btn:active {
+            border-color: var(--border-dark) var(--border-light) var(--border-light) var(--border-dark);
+        }
+
+        /* 游戏网格区域 */
+        #grid {
+            display: grid;
+            /* JavaScript 会动态设置 grid-template-columns */
+            border: 3px solid;
+            border-color: var(--border-dark) var(--border-light) var(--border-light) var(--border-dark);
+        }
+
+        /* 单个方块的样式 */
+        .cell {
+            width: var(--cell-size);
+            height: var(--cell-size);
+            box-sizing: border-box;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-weight: bold;
+            font-size: 18px;
+            cursor: pointer;
+            background-color: var(--bg-color);
+            /* 默认未点开的 3D 效果 */
+            border: 3px solid;
+            border-color: var(--border-light) var(--border-dark) var(--border-dark) var(--border-light);
+        }
+
+        /* 被点开的方块样式 */
+        .cell.revealed {
+            border: 1px solid #808080; /* 平面效果 */
+            background-color: #d0d0d0;
+            cursor: default;
+        }
+
+        /* 鼠标悬停效果 */
+        .cell:not(.revealed):hover {
+            background-color: #d9d9d9;
+        }
+
+        /* 旗帜样式 */
+        .cell.flagged::after {
+            content: "🚩";
+            font-size: 16px;
+        }
+
+        /* 地雷样式 */
+        .cell.mine {
+            background-color: red !important;
+        }
+        .cell.mine::after {
+            content: "💣";
+            font-size: 18px;
+        }
+
+        /* 数字颜色 */
+        .num-1 { color: blue; }
+        .num-2 { color: green; }
+        .num-3 { color: red; }
+        .num-4 { color: darkblue; }
+        .num-5 { color: darkred; }
+        .num-6 { color: teal; }
+        .num-7 { color: black; }
+        .num-8 { color: gray; }
+    </style>
+</head>
+<body>
+
+    <h1>JS 扫雷</h1>
+
+    <div id="game-container">
+        <div id="header">
+            <div id="mine-count" class="counter-box">000</div>
+            <button id="reset-btn">😊</button>
+            <div id="timer" class="counter-box">000</div>
+        </div>
+        
+        <div id="grid">
+            </div>
+    </div>
+
+    <script>
+        // JavaScript 逻辑部分
+        
+        // --- 游戏配置 ---
+        const ROWS = 10; // 行数
+        const COLS = 10; // 列数
+        const MINES_COUNT = 15; // 地雷数量
+
+        // --- 状态变量 ---
+        let grid = []; // 存放地雷数据的二维数组
+        let gameOver = false;
+        let flagsPlaced = 0;
+        let cellsRevealed = 0;
+        let isFirstClick = true;
+        let timerInterval;
+        let timeElapsed = 0;
+
+        // --- DOM 元素获取 ---
+        const gridElement = document.getElementById('grid');
+        const mineCountElement = document.getElementById('mine-count');
+        const timerElement = document.getElementById('timer');
+        const resetBtn = document.getElementById('reset-btn');
+
+        // --- 初始化游戏 ---
+        function initGame() {
+            // 重置变量
+            gameOver = false;
+            flagsPlaced = 0;
+            cellsRevealed = 0;
+            isFirstClick = true;
+            timeElapsed = 0;
+            grid = [];
+            clearInterval(timerInterval);
+            
+            // 更新 UI
+            mineCountElement.innerText = formatNumber(MINES_COUNT);
+            timerElement.innerText = "000";
+            resetBtn.innerText = "😊";
+            gridElement.innerHTML = '';
+            // 设置 CSS 网格列数
+            gridElement.style.gridTemplateColumns = `repeat(${COLS}, var(--cell-size))`;
+
+            // 创建空白网格数据和 DOM 元素
+            for (let r = 0; r < ROWS; r++) {
+                let row = [];
+                for (let c = 0; c < COLS; c++) {
+                    // 数据对象
+                    let cellData = {
+                        row: r,
+                        col: c,
+                        isMine: false,
+                        isRevealed: false,
+                        isFlagged: false,
+                        neighborMines: 0,
+                        element: null // 稍后绑定 DOM 元素
+                    };
+                    
+                    // 创建 DOM 元素
+                    const cellElement = document.createElement('div');
+                    cellElement.classList.add('cell');
+                    cellElement.dataset.row = r;
+                    cellElement.dataset.col = c;
+
+                    // 绑定事件监听
+                    cellElement.addEventListener('click', handleLeftClick);
+                    cellElement.addEventListener('contextmenu', handleRightClick);
+
+                    cellData.element = cellElement;
+                    row.push(cellData);
+                    gridElement.appendChild(cellElement);
+                }
+                grid.push(row);
+            }
+        }
+
+        // --- 核心逻辑：放置地雷并计算数字 (在第一次点击后执行) ---
+        function placeMinesAndNumbers(startRow, startCol) {
+            let minesPlaced = 0;
+            while (minesPlaced < MINES_COUNT) {
+                let r = Math.floor(Math.random() * ROWS);
+                let c = Math.floor(Math.random() * COLS);
+
+                // 确保不在已有地雷的位置放置，且不在第一次点击的周围 3x3 区域放置 (保证首次点击安全)
+                if (!grid[r][c].isMine && (Math.abs(r - startRow) > 1 || Math.abs(c - startCol) > 1)) {
+                    grid[r][c].isMine = true;
+                    minesPlaced++;
+                }
+            }
+
+            // 计算每个格子周围的地雷数
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    if (!grid[r][c].isMine) {
+                        grid[r][c].neighborMines = countNeighborMines(r, c);
+                    }
+                }
+            }
+        }
+
+        // 计算周围 8 个格子的地雷总数
+        function countNeighborMines(r, c) {
+            let count = 0;
+            for (let i = -1; i <= 1; i++) {
+                for (let j = -1; j <= 1; j++) {
+                    let nr = r + i;
+                    let nc = c + j;
+                    // 检查边界
+                    if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS) {
+                        if (grid[nr][nc].isMine) {
+                            count++;
+                        }
+                    }
+                }
+            }
+            return count;
+        }
+
+        // --- 事件处理：左键点击 (揭开) ---
+        function handleLeftClick(e) {
+            if (gameOver) return;
+            const r = parseInt(e.target.dataset.row);
+            const c = parseInt(e.target.dataset.col);
+            const cell = grid[r][c];
+
+            // 如果插旗了或已揭开，则忽略
+            if (cell.isFlagged || cell.isRevealed) return;
+
+            // 处理第一次点击
+            if (isFirstClick) {
+                isFirstClick = false;
+                placeMinesAndNumbers(r, c);
+                startTimer();
+            }
+
+            revealCell(r, c);
+        }
+
+        // --- 事件处理：右键点击 (插旗) ---
+        function handleRightClick(e) {
+            e.preventDefault(); // 阻止默认菜单
+            if (gameOver) return;
+            const r = parseInt(e.target.dataset.row);
+            const c = parseInt(e.target.dataset.col);
+            const cell = grid[r][c];
+
+            if (cell.isRevealed) return;
+
+            if (cell.isFlagged) {
+                cell.isFlagged = false;
+                cell.element.classList.remove('flagged');
+                flagsPlaced--;
+            } else {
+                if (flagsPlaced < MINES_COUNT) { // 限制旗帜数量不超过地雷数
+                    cell.isFlagged = true;
+                    cell.element.classList.add('flagged');
+                    flagsPlaced++;
+                }
+            }
+            mineCountElement.innerText = formatNumber(MINES_COUNT - flagsPlaced);
+        }
+
+        // --- 核心动作：揭开格子 ---
+        function revealCell(r, c) {
+            // 边界检查和状态检查
+            if (r < 0 || r >= ROWS || c < 0 || c >= COLS || grid[r][c].isRevealed || grid[r][c].isFlagged) {
+                return;
+            }
+
+            const cell = grid[r][c];
+            cell.isRevealed = true;
+            cellsRevealed++;
+            cell.element.classList.add('revealed');
+
+            if (cell.isMine) {
+                triggerGameOver(false); // 踩雷了
+                return;
+            }
+
+            if (cell.neighborMines > 0) {
+                // 显示数字
+                cell.element.innerText = cell.neighborMines;
+                cell.element.classList.add(`num-${cell.neighborMines}`);
+            } else {
+                // 如果是空白 (0)，递归揭开周围的格子 (Flood Fill)
+                for (let i = -1; i <= 1; i++) {
+                    for (let j = -1; j <= 1; j++) {
+                        revealCell(r + i, c + j);
+                    }
+                }
+            }
+
+            checkWinCondition();
+        }
+
+        // --- 游戏结束处理 ---
+        function triggerGameOver(isWin) {
+            gameOver = true;
+            clearInterval(timerInterval);
+            resetBtn.innerText = isWin ? "😎" : "😵"; // 胜利戴墨镜，失败眩晕
+
+            // 揭示所有地雷
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const cell = grid[r][c];
+                    if (cell.isMine) {
+                        // 如果插对了旗子，保持旗子，否则显示地雷
+                        if (!cell.isFlagged) {
+                             cell.element.classList.add('revealed', 'mine');
+                        }
+                    } else if (cell.isFlagged) {
+                        // 插错旗子了，标记一下
+                         cell.element.style.backgroundColor = 'pink';
+                         cell.element.innerText = '❌';
+                    }
+                }
+            }
+
+            if (isWin) {
+                mineCountElement.innerText = "WIN";
+                setTimeout(() => alert("恭喜你获胜! 用时: " + timeElapsed + "秒"), 100);
+            }
+        }
+
+        // --- 胜利条件检查 ---
+        function checkWinCondition() {
+            // 如果所有非雷格子都被揭开了，就赢了
+            if (cellsRevealed === (ROWS * COLS) - MINES_COUNT) {
+                triggerGameOver(true);
+            }
+        }
+
+        // --- 辅助功能：计时器 ---
+        function startTimer() {
+            timerInterval = setInterval(() => {
+                timeElapsed++;
+                timerElement.innerText = formatNumber(Math.min(timeElapsed, 999));
+            }, 1000);
+        }
+
+        // --- 辅助功能：格式化数字为 3 位 (例如 5 -> 005) ---
+        function formatNumber(num) {
+            return num.toString().padStart(3, '0');
+        }
+
+        // --- 绑定重置按钮 ---
+        resetBtn.addEventListener('click', initGame);
+
+        // --- 页面加载完成后启动游戏 ---
+        initGame();
+
+    </script>
+</body>
+</html>
